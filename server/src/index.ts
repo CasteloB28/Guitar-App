@@ -19,6 +19,14 @@ import {
   providerStatus,
   searchItunes,
 } from "./providers.js";
+import {
+  SongsterrBlockedError,
+  getChordChart,
+  getSongTempo,
+  resolveSongsterrId,
+  searchSongsterr,
+  type ChordChart,
+} from "./songsterr.js";
 
 const cfg = loadConfig();
 const app = express();
@@ -68,11 +76,48 @@ app.get("/api/search", async (req, res) => {
     res.status(400).json({ error: "Query parameter q is required." });
     return;
   }
+  // Primary source: Songsterr chord-chart versions, one per title + artist.
   try {
-    const results = await searchItunes(q);
-    res.json({ results });
+    const hits = await searchSongsterr(q);
+    const results = await Promise.all(
+      hits.map(async (h) => {
+        let artworkUrl: string | null = null;
+        try {
+          const it = await searchItunes(`${h.title} ${h.artist}`);
+          artworkUrl = it[0]?.artworkUrl ?? null;
+        } catch {
+          artworkUrl = null;
+        }
+        return {
+          title: h.title,
+          artist: h.artist,
+          album: null,
+          artworkUrl,
+          previewUrl: null,
+          source: "songsterr",
+          songsterrId: h.songId,
+        };
+      })
+    );
+    res.json({ results, searchSource: "songsterr" });
+    return;
   } catch (e) {
-    res.status(502).json({ error: e instanceof Error ? e.message : "Search failed." });
+    // Songsterr blocked or unreachable from this network: keep the app useful
+    // with the iTunes catalogue, and say so in the response.
+    try {
+      const results = await searchItunes(q);
+      res.json({
+        results: results.map((r) => ({ ...r, songsterrId: null })),
+        searchSource: "itunes",
+        searchNote:
+          e instanceof SongsterrBlockedError
+            ? "Songsterr declined automated access from this network; showing iTunes results."
+            : "Songsterr search was unreachable; showing iTunes results.",
+      });
+      return;
+    } catch {
+      res.status(502).json({ error: e instanceof Error ? e.message : "Search failed." });
+    }
   }
 });
 
@@ -86,16 +131,91 @@ app.get("/api/song", async (req, res) => {
     return;
   }
   const saved = findSavedSong(title, artist);
-  const lyrics = await getLyrics(cfg, artist, title);
+  const lyricsPromise = getLyrics(cfg, artist, title);
+
+  // A saved song is the player's own copy: it wins, exactly as before.
+  if (saved) {
+    const lyrics = await lyricsPromise;
+    res.json({
+      title,
+      artist,
+      album: saved.album,
+      artworkUrl: saved.artwork_url,
+      tuning: saved.tuning,
+      bpm: saved.bpm,
+      bpmSource: null,
+      chordSheet: saved.chord_sheet,
+      chordSource: saved.chord_sheet ? (saved.source ?? "manual") : null,
+      capo: null,
+      musicalKey: null,
+      sections: [],
+      timedEvents: [],
+      songsterrId: saved.songsterr_id,
+      savedId: saved.id,
+      lyrics: lyrics.lyrics,
+      lyricsProvider: lyrics.provider,
+      lyricsError: lyrics.lyrics ? undefined : lyrics.error,
+    });
+    return;
+  }
+
+  // Primary path: the real Songsterr chord chart for this song.
+  let songsterrId: number | null = null;
+  const rawId = Number(req.query.songId);
+  if (Number.isFinite(rawId) && rawId > 0) songsterrId = rawId;
+  let chart: ChordChart | null = null;
+  let chordError: string | undefined;
+  if (songsterrId === null) {
+    try {
+      songsterrId = await resolveSongsterrId(title, artist);
+    } catch (e) {
+      chordError =
+        e instanceof SongsterrBlockedError
+          ? "Songsterr declined automated access from this network, so no chord chart could be fetched. The editable sheet below is the fallback."
+          : "Songsterr was unreachable, so no chord chart could be fetched. The editable sheet below is the fallback.";
+    }
+  }
+  if (songsterrId !== null) {
+    try {
+      const result = await getChordChart(songsterrId);
+      if (result.status === "ok") chart = result.chart;
+    } catch (e) {
+      chordError =
+        e instanceof SongsterrBlockedError
+          ? "Songsterr declined automated access from this network, so no chord chart could be fetched. The editable sheet below is the fallback."
+          : e instanceof Error
+            ? e.message
+            : "Songsterr chart fetch failed.";
+    }
+  }
+
+  const tempo = await getSongTempo(songsterrId, title, artist);
+  const lyrics = await lyricsPromise;
+  let artworkUrl: string | null = null;
+  try {
+    const it = await searchItunes(`${title} ${artist}`);
+    artworkUrl = it[0]?.artworkUrl ?? null;
+  } catch {
+    artworkUrl = null;
+  }
+
   res.json({
     title,
     artist,
-    album: saved?.album ?? null,
-    artworkUrl: saved?.artwork_url ?? null,
-    tuning: saved?.tuning ?? "Standard",
-    bpm: saved?.bpm ?? null,
-    chordSheet: saved?.chord_sheet ?? null,
-    savedId: saved?.id ?? null,
+    album: null,
+    artworkUrl,
+    tuning: chart?.tuning ?? "Standard",
+    bpm: tempo.bpm,
+    bpmSource: tempo.source,
+    chordSheet: chart?.sheet ?? null,
+    chordSource: chart ? "songsterr" : null,
+    chordError: chart ? undefined : chordError,
+    capo: chart?.capo ?? null,
+    musicalKey: chart?.musicalKey ?? null,
+    sections: chart?.sections.map((s) => s.name) ?? [],
+    timedEvents: chart?.timedEvents ?? [],
+    songsterrId,
+    savedId: null,
     lyrics: lyrics.lyrics,
     lyricsProvider: lyrics.provider,
     lyricsError: lyrics.lyrics ? undefined : lyrics.error,
@@ -109,7 +229,8 @@ app.get("/api/saved", (_req, res) => {
 });
 
 app.post("/api/saved", (req, res) => {
-  const { title, artist, album, artworkUrl, tuning, bpm, chordSheet, source } = req.body ?? {};
+  const { title, artist, album, artworkUrl, tuning, bpm, chordSheet, source, songsterrId } =
+    req.body ?? {};
   if (!title || !artist) {
     res.status(400).json({ error: "title and artist are required." });
     return;
@@ -128,6 +249,7 @@ app.post("/api/saved", (req, res) => {
     bpm: typeof bpm === "number" ? bpm : null,
     chord_sheet: chordSheet ?? null,
     source: source ?? null,
+    songsterr_id: typeof songsterrId === "number" ? songsterrId : null,
   });
   res.status(201).json({ song });
 });

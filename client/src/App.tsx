@@ -12,7 +12,9 @@ import {
 type Route =
   | { name: "home" }
   | { name: "saved" }
-  | { name: "song"; title: string; artist: string };
+  | { name: "song"; title: string; artist: string; songId?: number | null };
+
+type OpenSong = (title: string, artist: string, songId?: number | null) => void;
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
@@ -22,7 +24,8 @@ export default function App() {
     api.providerStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
 
-  const openSong = (title: string, artist: string) => setRoute({ name: "song", title, artist });
+  const openSong: OpenSong = (title, artist, songId) =>
+    setRoute({ name: "song", title, artist, songId: songId ?? null });
 
   return (
     <div className="app">
@@ -43,6 +46,7 @@ export default function App() {
           key={route.title + route.artist}
           title={route.title}
           artist={route.artist}
+          songId={route.songId ?? null}
           onBack={() => setRoute({ name: "home" })}
         />
       )}
@@ -67,7 +71,7 @@ function Home({
   onOpenSong,
   status,
 }: {
-  onOpenSong: (title: string, artist: string) => void;
+  onOpenSong: OpenSong;
   status: ProviderStatus | null;
 }) {
   return (
@@ -173,7 +177,7 @@ function ListenButton({
   );
 }
 
-function SearchBox({ onOpenSong }: { onOpenSong: (t: string, a: string) => void }) {
+function SearchBox({ onOpenSong }: { onOpenSong: OpenSong }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [busy, setBusy] = useState(false);
@@ -215,13 +219,17 @@ function SearchBox({ onOpenSong }: { onOpenSong: (t: string, a: string) => void 
       <ul className="results">
         {results.map((r, i) => (
           <li key={i}>
-            <button className="result" onClick={() => onOpenSong(r.title, r.artist)}>
+            <button
+              className="result"
+              onClick={() => onOpenSong(r.title, r.artist, r.songsterrId ?? null)}
+            >
               {r.artworkUrl && <img src={r.artworkUrl} alt="" />}
               <span>
                 <strong>{r.title}</strong>
                 <small>
                   {r.artist}
                   {r.album ? ` · ${r.album}` : ""}
+                  {r.source === "songsterr" ? " · Songsterr chart" : ""}
                 </small>
               </span>
             </button>
@@ -234,7 +242,7 @@ function SearchBox({ onOpenSong }: { onOpenSong: (t: string, a: string) => void 
 
 // -------------------------------------------------------------------- saved -
 
-function SavedList({ onOpenSong }: { onOpenSong: (t: string, a: string) => void }) {
+function SavedList({ onOpenSong }: { onOpenSong: OpenSong }) {
   const [songs, setSongs] = useState<SavedSong[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -260,7 +268,10 @@ function SavedList({ onOpenSong }: { onOpenSong: (t: string, a: string) => void 
       <ul className="results">
         {songs.map((s) => (
           <li key={s.id} className="saved-row">
-            <button className="result" onClick={() => onOpenSong(s.title, s.artist)}>
+            <button
+              className="result"
+              onClick={() => onOpenSong(s.title, s.artist, s.songsterr_id ?? null)}
+            >
               {s.artwork_url && <img src={s.artwork_url} alt="" />}
               <span>
                 <strong>{s.title}</strong>
@@ -285,10 +296,12 @@ function SavedList({ onOpenSong }: { onOpenSong: (t: string, a: string) => void 
 function SongView({
   title,
   artist,
+  songId,
   onBack,
 }: {
   title: string;
   artist: string;
+  songId?: number | null;
   onBack: () => void;
 }) {
   const [details, setDetails] = useState<SongDetails | null>(null);
@@ -304,7 +317,7 @@ function SongView({
 
   useEffect(() => {
     api
-      .song(title, artist)
+      .song(title, artist, songId ?? null)
       .then((d) => {
         setDetails(d);
         setTuning(d.tuning);
@@ -312,7 +325,7 @@ function SongView({
         setSheet(d.chordSheet ?? "");
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load the song."));
-  }, [title, artist]);
+  }, [title, artist, songId]);
 
   if (error) {
     return (
@@ -346,7 +359,8 @@ function SongView({
       tuning,
       bpm: bpm ? Number(bpm) : null,
       chordSheet: sheet || null,
-      source: "search",
+      source: details.chordSource ?? "search",
+      songsterrId: details.songsterrId ?? songId ?? null,
     });
     setDetails({ ...details, savedId: res.song.id });
     return res.song.id;
@@ -399,6 +413,18 @@ function SongView({
             {details.artist}
             {details.album ? ` · ${details.album}` : ""}
           </p>
+          {(details.chordSource || details.capo || details.musicalKey || details.bpmSource) && (
+            <p className="hint">
+              {details.chordSource === "songsterr" ? "Chord chart: Songsterr" : ""}
+              {details.capo ? ` · Capo ${details.capo}` : ""}
+              {details.musicalKey ? ` · Key ${details.musicalKey}` : ""}
+              {details.bpmSource ? ` · Tempo via ${details.bpmSource}` : ""}
+              {details.sections && details.sections.length > 0
+                ? ` · ${details.sections.join(" / ")}`
+                : ""}
+            </p>
+          )}
+          {details.chordError && <p className="hint">{details.chordError}</p>}
           <div className="meta-row">
             <label>
               Tuning
@@ -458,6 +484,21 @@ function SongView({
               ))}
             </div>
           )}
+          {tab === "advanced" &&
+            details.timedEvents &&
+            details.timedEvents.length > 0 && (
+              <div>
+                <h3>Timed chord changes (from the tab)</h3>
+                <p className="hint">
+                  {details.timedEvents.slice(0, 80).map((ev) => {
+                    const m = Math.floor(ev.time / 60);
+                    const s = String(Math.floor(ev.time % 60)).padStart(2, "0");
+                    return `${m}:${s} ${ev.chord}`;
+                  }).join("  ·  ")}
+                  {details.timedEvents.length > 80 ? "  ·  ..." : ""}
+                </p>
+              </div>
+            )}
           {tab === "basic" && (
             <p className="hint">
               Basic view: the chord sheet with chords above the lyric lines. Switch to Advanced
@@ -472,9 +513,9 @@ function SongView({
               <h3>Lyrics</h3>
               <pre className="sheet lyrics">{details.lyrics}</pre>
               <p className="hint">
-                Lyrics via {details.lyricsProvider}, free. Tab sites license their catalogues and
-                block automated access, so this app does not scrape them: build the chord sheet
-                here and it is saved with the song.
+                Lyrics via {details.lyricsProvider}, free. No Songsterr chord chart is loaded for
+                this song right now, so the editable sheet below is the fallback: build it here
+                and it is saved with the song.
               </p>
             </>
           ) : (

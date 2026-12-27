@@ -12,10 +12,12 @@ hosted Muse Space) so the code can live in Git and be worked on by anyone.
 
 - LISTEN: record an 8 second clip from the microphone and identify the song
   with AudD.
-- Search tabs: search any song or artist (free iTunes Search API, no key).
-- Song page: tuning (Standard, Drop D, DADGAD, and more), tempo in BPM,
-  full lyrics for free (lyrics.ovh, no key; Musixmatch if you configure it),
-  and a chord sheet with the chords above the lyric lines.
+- Search tabs: search any song or artist on Songsterr (no key), one
+  chord-chart version per title and artist.
+- Song page: the real Songsterr chord chart (capo, tuning, key, sections,
+  timed chord changes), tempo in BPM from the tab itself with a Deezer
+  fallback, full lyrics for free (LRCLIB, no key; Musixmatch if you
+  configure it), and the chords above the lyric lines.
 - Basic and Advanced tab views: Basic is the chord sheet itself; Advanced adds
   chord fingering diagrams. Transpose the sheet up or down by semitones.
 - Saved songs: save, list, open and delete songs. Tuning, BPM and the chord
@@ -23,12 +25,19 @@ hosted Muse Space) so the code can live in Git and be worked on by anyone.
 
 ## About the chord sheets
 
-Tab sites (Songsterr, Ultimate Guitar) license their catalogues and prohibit
-automated access, so this app does not scrape them. Instead, each song carries
-its own chord sheet: build one from the lyrics in one click (optionally
-seeding it with a progression), edit it in the built-in editor, transpose it,
-and it is saved with the song. Real-time lyric/chord sync is intentionally out
-of scope for this version.
+The primary chord source is Songsterr, wired the same way as the original
+Space: the chart reference at `api/chords/{songId}`, the ChordPro file from
+`chordpro1.songsterr.com`, timed chord events from the tab track, and tempo
+from the tab's first tempo automation (Deezer catalogue as fallback). All of
+it is key-free.
+
+Songsterr's catalogue is licensed, and from some networks its API answers
+automated requests with an access-policy block (HTTP 403). This app does not
+work around that: when Songsterr cannot be fetched, the song page falls back
+to the editable chord sheet. Build one from the lyrics in one click
+(optionally seeding it with a progression), edit it in the built-in editor,
+transpose it, and it is saved with the song. Real-time lyric/chord sync is
+intentionally out of scope for this version.
 
 ## Run it
 
@@ -49,7 +58,7 @@ built-in `node:sqlite`).
 
    Edit `.env`. Everything is optional: search and lyrics work with no keys.
    `AUDD_API_TOKEN` (from https://audd.io) turns on the LISTEN button.
-   `MUSIXMATCH_API_KEY` switches lyrics to Musixmatch.
+   `MUSIXMATCH_API_KEY` adds Musixmatch as a lyrics fallback after LRCLIB.
 
 3. Develop (server on :8787, client on :5173 with an /api proxy):
 
@@ -75,8 +84,8 @@ built-in `node:sqlite`).
 | `GET /api/health` | `{ ok: true }` liveness check |
 | `GET /api/provider-status` | Which providers are configured (booleans only, never keys) |
 | `POST /api/identify` | Multipart audio clip (`audio` field), identified via AudD |
-| `GET /api/search?q=` | Song search (iTunes, free) |
-| `GET /api/song?title=&artist=` | Lyrics, tuning, BPM, chord sheet, saved state |
+| `GET /api/search?q=` | Songsterr search (iTunes fallback if Songsterr is unreachable) |
+| `GET /api/song?title=&artist=&songId=` | Songsterr chart, lyrics, tuning, BPM, saved state |
 | `GET /api/saved` | List saved songs |
 | `POST /api/saved` | Save a song |
 | `GET /api/saved/:id` | One saved song |
@@ -88,6 +97,8 @@ built-in `node:sqlite`).
 - `client/` React + Vite front end (`src/App.tsx`, `src/api.ts`,
   `src/chords.ts` for chord voicings, extraction and transposition).
 - `server/src/` Express API in TypeScript: `index.ts` (routes),
-  `providers.ts` (AudD, iTunes, lyrics.ovh, Musixmatch), `db.ts` (SQLite via
-  `node:sqlite`, database file in `data/app.db`).
+  `songsterr.ts` (Songsterr charts, timed events, tempo with Deezer
+  fallback), `providers.ts` (AudD, LRCLIB, lyrics.ovh, Musixmatch, iTunes
+  artwork), `db.ts` (SQLite via `node:sqlite`, database file in
+  `data/app.db`).
 - Data from the original Space was not migrated, only the functionality.

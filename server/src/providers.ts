@@ -19,10 +19,12 @@ export function providerStatus(cfg: ProviderConfig) {
     audd: { configured: cfg.auddToken.length > 0, purpose: "LISTEN song identification" },
     musixmatch: {
       configured: cfg.musixmatchKey.length > 0,
-      purpose: "lyrics (optional, lyrics.ovh is the free default)",
+      purpose: "lyrics fallback (optional, LRCLIB is the free default)",
     },
-    lyrics: { provider: cfg.musixmatchKey ? "musixmatch" : "lyrics.ovh", requiresKey: false },
-    search: { provider: "itunes", requiresKey: false },
+    lyrics: { provider: "lrclib", requiresKey: false },
+    search: { provider: "songsterr", requiresKey: false },
+    chords: { provider: "songsterr", requiresKey: false },
+    tempo: { provider: "songsterr, deezer fallback", requiresKey: false },
   };
 }
 
@@ -110,7 +112,7 @@ export async function searchItunes(query: string): Promise<SearchResult[]> {
 
 export interface LyricsResult {
   lyrics: string | null;
-  provider: "lyrics.ovh" | "musixmatch";
+  provider: "lrclib" | "lyrics.ovh" | "musixmatch";
   error?: string;
 }
 
@@ -119,14 +121,42 @@ export async function getLyrics(
   artist: string,
   title: string
 ): Promise<LyricsResult> {
+  // LRCLIB first (free, no key), per the original Space's behavior.
+  const lrc = await getLyricsLrclib(artist, title);
+  if (lrc.lyrics) return lrc;
   if (cfg.musixmatchKey) {
     const mm = await getLyricsMusixmatch(cfg.musixmatchKey, artist, title);
     if (mm.lyrics) return mm;
-    // Fall through to the free provider if Musixmatch has nothing.
-    const free = await getLyricsOvh(artist, title);
-    return free.lyrics ? free : mm;
   }
-  return getLyricsOvh(artist, title);
+  const free = await getLyricsOvh(artist, title);
+  return free.lyrics ? free : lrc;
+}
+
+async function getLyricsLrclib(artist: string, title: string): Promise<LyricsResult> {
+  const url =
+    "https://lrclib.net/api/get?artist_name=" +
+    encodeURIComponent(artist) +
+    "&track_name=" +
+    encodeURIComponent(title);
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": "GuitarTabFinder/1.0 (standalone recreation)" },
+    });
+    if (!res.ok) {
+      return {
+        lyrics: null,
+        provider: "lrclib",
+        error: `LRCLIB answered HTTP ${res.status}.`,
+      };
+    }
+    const data: any = await res.json();
+    const lyrics = typeof data?.plainLyrics === "string" ? data.plainLyrics.trim() : "";
+    return lyrics
+      ? { lyrics, provider: "lrclib" }
+      : { lyrics: null, provider: "lrclib", error: "Lyrics not found on LRCLIB." };
+  } catch {
+    return { lyrics: null, provider: "lrclib", error: "Could not reach LRCLIB." };
+  }
 }
 
 async function getLyricsOvh(artist: string, title: string): Promise<LyricsResult> {

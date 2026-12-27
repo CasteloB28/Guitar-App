@@ -3,6 +3,8 @@ export interface ProviderStatus {
   musixmatch: { configured: boolean; purpose: string };
   lyrics: { provider: string; requiresKey: boolean };
   search: { provider: string; requiresKey: boolean };
+  chords?: { provider: string; requiresKey: boolean };
+  tempo?: { provider: string; requiresKey: boolean };
 }
 
 export interface SearchResult {
@@ -12,6 +14,12 @@ export interface SearchResult {
   artworkUrl: string | null;
   previewUrl: string | null;
   source: string;
+  songsterrId?: number | null;
+}
+
+export interface TimedChordEvent {
+  time: number;
+  chord: string;
 }
 
 export interface SongDetails {
@@ -21,7 +29,15 @@ export interface SongDetails {
   artworkUrl: string | null;
   tuning: string;
   bpm: number | null;
+  bpmSource?: "songsterr" | "deezer" | null;
   chordSheet: string | null;
+  chordSource?: string | null;
+  chordError?: string;
+  capo?: number | null;
+  musicalKey?: string | null;
+  sections?: string[];
+  timedEvents?: TimedChordEvent[];
+  songsterrId?: number | null;
   savedId: number | null;
   lyrics: string | null;
   lyricsProvider: string;
@@ -38,6 +54,7 @@ export interface SavedSong {
   bpm: number | null;
   chord_sheet: string | null;
   source: string | null;
+  songsterr_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -54,9 +71,13 @@ export const api = {
     fetch("/api/provider-status").then(jsonOrThrow),
   search: (q: string): Promise<{ results: SearchResult[] }> =>
     fetch("/api/search?q=" + encodeURIComponent(q)).then(jsonOrThrow),
-  song: (title: string, artist: string): Promise<SongDetails> =>
+  song: (title: string, artist: string, songId?: number | null): Promise<SongDetails> =>
     fetch(
-      "/api/song?title=" + encodeURIComponent(title) + "&artist=" + encodeURIComponent(artist)
+      "/api/song?title=" +
+        encodeURIComponent(title) +
+        "&artist=" +
+        encodeURIComponent(artist) +
+        (songId ? "&songId=" + songId : "")
     ).then(jsonOrThrow),
   identify: async (blob: Blob): Promise<any> => {
     const form = new FormData();

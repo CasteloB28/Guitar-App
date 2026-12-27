@@ -27,6 +27,14 @@ db.exec(`
   );
 `);
 
+// Lightweight migration: Songsterr id for songs saved from a Songsterr chart.
+const columns = db.prepare("PRAGMA table_info(saved_songs)").all() as unknown as {
+  name: string;
+}[];
+if (!columns.some((c) => c.name === "songsterr_id")) {
+  db.exec("ALTER TABLE saved_songs ADD COLUMN songsterr_id INTEGER");
+}
+
 export interface SavedSong {
   id: number;
   title: string;
@@ -37,6 +45,7 @@ export interface SavedSong {
   bpm: number | null;
   chord_sheet: string | null;
   source: string | null;
+  songsterr_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -70,13 +79,14 @@ export interface NewSong {
   bpm?: number | null;
   chord_sheet?: string | null;
   source?: string | null;
+  songsterr_id?: number | null;
 }
 
 export function insertSavedSong(song: NewSong): SavedSong {
   const info = db
     .prepare(
-      `INSERT INTO saved_songs (title, artist, album, artwork_url, tuning, bpm, chord_sheet, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO saved_songs (title, artist, album, artwork_url, tuning, bpm, chord_sheet, source, songsterr_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       song.title,
@@ -86,7 +96,8 @@ export function insertSavedSong(song: NewSong): SavedSong {
       song.tuning ?? "Standard",
       song.bpm ?? null,
       song.chord_sheet ?? null,
-      song.source ?? null
+      song.source ?? null,
+      song.songsterr_id ?? null
     );
   return getSavedSong(Number(info.lastInsertRowid))!;
 }
