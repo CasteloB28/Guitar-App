@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   GpChordDiagram as GpChordDiagramData,
@@ -12,6 +12,8 @@ import {
   TUNINGS,
   VOICINGS,
   extractChords,
+  isChordLine,
+  isChordToken,
   sheetFromLyrics,
   transposeChord,
   transposeSheet,
@@ -365,6 +367,41 @@ function SavedList({ onOpenSong }: { onOpenSong: OpenSong }) {
   );
 }
 
+// ------------------------------------------------------------ sheet render -
+
+/**
+ * The one place the chord sheet is rendered, shared by every chart source
+ * (GuitarParty, Songsterr, the editable sheet): chord symbols on chord
+ * lines get the .chord-sym highlight (red, via the --chord theme variable);
+ * lyric lines and everything else render as plain text. The line is split
+ * on whitespace with the separators kept, so chord alignment over the
+ * lyrics never shifts.
+ */
+function SheetView({ text }: { text: string }) {
+  return (
+    <pre className="sheet">
+      {text.split("\n").map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 ? "\n" : null}
+          {isChordLine(line)
+            ? line
+                .split(/(\s+)/)
+                .map((part, j) =>
+                  isChordToken(part) ? (
+                    <span key={j} className="chord-sym">
+                      {part}
+                    </span>
+                  ) : (
+                    part
+                  ),
+                )
+            : line}
+        </Fragment>
+      ))}
+    </pre>
+  );
+}
+
 // ----------------------------------------------------------------- practice -
 
 function PracticeView({
@@ -597,7 +634,7 @@ function PracticeView({
             <button onClick={() => setEditingSheet(true)}>Edit sheet</button>
             {transpose !== 0 && <button onClick={saveSheet}>Apply transpose and save</button>}
           </div>
-          <pre className="sheet">{shownSheet}</pre>
+          <SheetView text={shownSheet} />
           {tab === "advanced" &&
             transpose === 0 &&
             details.chordDiagrams &&

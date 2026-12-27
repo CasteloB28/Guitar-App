@@ -55,14 +55,21 @@ export function extractChords(text: string): string[] {
   return [...found];
 }
 
+const CHORD_TOKEN_RE =
+  /^[A-G](#|b)?(maj7|m7|dim|aug|sus[24]|add9|7|6|9|m)?(\/[A-G](#|b)?)?$/;
+
+/** True when a single whitespace-delimited token is a chord name. */
+export function isChordToken(token: string): boolean {
+  return CHORD_TOKEN_RE.test(token);
+}
+
 /** A line is a "chord line" when most of its tokens are chord names. */
 export function isChordLine(line: string): boolean {
   const tokens = line.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return false;
   let chords = 0;
   for (const t of tokens) {
-    CHORD_RE.lastIndex = 0;
-    if (/^[A-G](#|b)?(maj7|m7|dim|aug|sus[24]|add9|7|6|9|m)?(\/[A-G](#|b)?)?$/.test(t)) chords++;
+    if (isChordToken(t)) chords++;
   }
   return chords / tokens.length >= 0.6;
 }

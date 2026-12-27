@@ -7,6 +7,15 @@
   --muted: #a7a7ad;
   --accent: #e5484d;
   --border: #2c2d33;
+  /* Chord symbols on the sheet: bright red, ~6.6:1 on the dark panel. */
+  --chord: #ff7076;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    /* Deeper red for light backgrounds, ~5.4:1 on white. */
+    --chord: #c62f34;
+  }
 }
 
 * {
@@ -291,6 +300,11 @@ h2 {
 
 .sheet.lyrics {
   white-space: pre-wrap;
+}
+
+.sheet .chord-sym {
+  color: var(--chord);
+  font-weight: 600;
 }
 
 .sheet-tools {
