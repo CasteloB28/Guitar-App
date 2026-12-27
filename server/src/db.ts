@@ -34,6 +34,9 @@ const columns = db.prepare("PRAGMA table_info(saved_songs)").all() as unknown as
 if (!columns.some((c) => c.name === "songsterr_id")) {
   db.exec("ALTER TABLE saved_songs ADD COLUMN songsterr_id INTEGER");
 }
+if (!columns.some((c) => c.name === "guitarparty_id")) {
+  db.exec("ALTER TABLE saved_songs ADD COLUMN guitarparty_id INTEGER");
+}
 
 // Per-song practice settings (drum groove, adjusted tempo, mixer gains),
 // ported from Solaris's version: reopening a song restores its drum setup.
@@ -58,6 +61,7 @@ export interface SavedSong {
   chord_sheet: string | null;
   source: string | null;
   songsterr_id: number | null;
+  guitarparty_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -92,13 +96,14 @@ export interface NewSong {
   chord_sheet?: string | null;
   source?: string | null;
   songsterr_id?: number | null;
+  guitarparty_id?: number | null;
 }
 
 export function insertSavedSong(song: NewSong): SavedSong {
   const info = db
     .prepare(
-      `INSERT INTO saved_songs (title, artist, album, artwork_url, tuning, bpm, chord_sheet, source, songsterr_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO saved_songs (title, artist, album, artwork_url, tuning, bpm, chord_sheet, source, songsterr_id, guitarparty_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       song.title,
@@ -109,7 +114,8 @@ export function insertSavedSong(song: NewSong): SavedSong {
       song.bpm ?? null,
       song.chord_sheet ?? null,
       song.source ?? null,
-      song.songsterr_id ?? null
+      song.songsterr_id ?? null,
+      song.guitarparty_id ?? null
     );
   return getSavedSong(Number(info.lastInsertRowid))!;
 }

@@ -22,8 +22,11 @@ export function providerStatus(cfg: ProviderConfig) {
       purpose: "lyrics fallback (optional, LRCLIB is the free default)",
     },
     lyrics: { provider: "lrclib", requiresKey: false },
-    search: { provider: "songsterr", requiresKey: false },
-    chords: { provider: "songsterr", requiresKey: false },
+    search: { provider: "guitarparty, songsterr, itunes", requiresKey: false },
+    chords: {
+      provider: "guitarparty (primary), songsterr (timed events + intro tab)",
+      requiresKey: false,
+    },
     tempo: { provider: "songsterr, deezer fallback", requiresKey: false },
   };
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  GpChordDiagram as GpChordDiagramData,
   PracticeSettings,
   ProviderStatus,
   SavedSong,
@@ -22,9 +23,20 @@ type Route =
   | { name: "home" }
   | { name: "saved" }
   | { name: "editor" }
-  | { name: "song"; title: string; artist: string; songId?: number | null };
+  | {
+      name: "song";
+      title: string;
+      artist: string;
+      songId?: number | null;
+      gpId?: number | null;
+    };
 
-type OpenSong = (title: string, artist: string, songId?: number | null) => void;
+type OpenSong = (
+  title: string,
+  artist: string,
+  songId?: number | null,
+  gpId?: number | null
+) => void;
 
 interface SearchState {
   query: string;
@@ -45,8 +57,8 @@ export default function App() {
     api.providerStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
 
-  const openSong: OpenSong = (title, artist, songId) =>
-    setRoute({ name: "song", title, artist, songId: songId ?? null });
+  const openSong: OpenSong = (title, artist, songId, gpId) =>
+    setRoute({ name: "song", title, artist, songId: songId ?? null, gpId: gpId ?? null });
 
   return (
     <div className="app">
@@ -67,6 +79,7 @@ export default function App() {
           title={route.title}
           artist={route.artist}
           songId={route.songId ?? null}
+          gpId={route.gpId ?? null}
           onBack={() => setRoute({ name: "home" })}
         />
       )}
@@ -274,7 +287,9 @@ function SearchBox({
           <li key={i}>
             <button
               className="result"
-              onClick={() => onOpenSong(r.title, r.artist, r.songsterrId ?? null)}
+              onClick={() =>
+                onOpenSong(r.title, r.artist, r.songsterrId ?? null, r.guitarPartyId ?? null)
+              }
             >
               {r.artworkUrl && <img src={r.artworkUrl} alt="" />}
               <span>
@@ -282,7 +297,11 @@ function SearchBox({
                 <small>
                   {r.artist}
                   {r.album ? ` · ${r.album}` : ""}
-                  {r.source === "songsterr" ? " · Songsterr chart" : ""}
+                  {r.source === "songsterr"
+                    ? " · Songsterr chart"
+                    : r.source === "guitarparty"
+                      ? " · GuitarParty chart"
+                      : ""}
                 </small>
               </span>
             </button>
@@ -323,7 +342,9 @@ function SavedList({ onOpenSong }: { onOpenSong: OpenSong }) {
           <li key={s.id} className="saved-row">
             <button
               className="result"
-              onClick={() => onOpenSong(s.title, s.artist, s.songsterr_id ?? null)}
+              onClick={() =>
+                onOpenSong(s.title, s.artist, s.songsterr_id ?? null, s.guitarparty_id ?? null)
+              }
             >
               {s.artwork_url && <img src={s.artwork_url} alt="" />}
               <span>
@@ -350,11 +371,13 @@ function PracticeView({
   title,
   artist,
   songId,
+  gpId,
   onBack,
 }: {
   title: string;
   artist: string;
   songId?: number | null;
+  gpId?: number | null;
   onBack: () => void;
 }) {
   const [details, setDetails] = useState<SongDetails | null>(null);
@@ -375,7 +398,7 @@ function PracticeView({
 
   useEffect(() => {
     api
-      .song(title, artist, songId ?? null)
+      .song(title, artist, songId ?? null, gpId ?? null)
       .then((d) => {
         setDetails(d);
         setTuning(d.tuning);
@@ -383,7 +406,7 @@ function PracticeView({
         setSheet(d.chordSheet ?? "");
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load the song."));
-  }, [title, artist, songId]);
+  }, [title, artist, songId, gpId]);
 
   const savedId = details?.savedId ?? null;
 
@@ -439,6 +462,7 @@ function PracticeView({
       chordSheet: sheet || null,
       source: details.chordSource ?? "search",
       songsterrId: details.songsterrId ?? songId ?? null,
+      guitarPartyId: details.guitarPartyId ?? gpId ?? null,
     });
     setDetails({ ...details, savedId: res.song.id });
     // Whatever drum setup the player dialed in before saving sticks too.
@@ -496,7 +520,11 @@ function PracticeView({
           </p>
           {(details.chordSource || details.capo || details.musicalKey || details.bpmSource) && (
             <p className="hint">
-              {details.chordSource === "songsterr" ? "Chord chart: Songsterr" : ""}
+              {details.chordSource === "songsterr"
+                ? "Chord chart: Songsterr"
+                : details.chordSource === "guitarparty"
+                  ? "Chord chart: GuitarParty"
+                  : ""}
               {details.capo ? ` · Capo ${details.capo}` : ""}
               {details.musicalKey ? ` · Key ${details.musicalKey}` : ""}
               {details.bpmSource ? ` · Tempo via ${details.bpmSource}` : ""}
@@ -570,13 +598,29 @@ function PracticeView({
             {transpose !== 0 && <button onClick={saveSheet}>Apply transpose and save</button>}
           </div>
           <pre className="sheet">{shownSheet}</pre>
-          {tab === "advanced" && chordsUsed.length > 0 && (
-            <div className="diagrams">
-              {chordsUsed.map((c) => (
-                <ChordDiagram key={c} name={transposeChord(c, 0)} />
-              ))}
-            </div>
-          )}
+          {tab === "advanced" &&
+            transpose === 0 &&
+            details.chordDiagrams &&
+            details.chordDiagrams.length > 0 && (
+              <div className="diagrams">
+                {details.chordDiagrams.map((d) => (
+                  <GpChordDiagram key={d.name} diagram={d} />
+                ))}
+              </div>
+            )}
+          {tab === "advanced" &&
+            chordsUsed.length > 0 &&
+            !(
+              transpose === 0 &&
+              details.chordDiagrams &&
+              details.chordDiagrams.length > 0
+            ) && (
+              <div className="diagrams">
+                {chordsUsed.map((c) => (
+                  <ChordDiagram key={c} name={transposeChord(c, 0)} />
+                ))}
+              </div>
+            )}
           {tab === "advanced" &&
             details.timedEvents &&
             details.timedEvents.length > 0 && (
@@ -606,9 +650,9 @@ function PracticeView({
               <h3>Lyrics</h3>
               <pre className="sheet lyrics">{details.lyrics}</pre>
               <p className="hint">
-                Lyrics via {details.lyricsProvider}, free. No Songsterr chord chart is loaded for
-                this song right now, so the editable sheet below is the fallback: build it here
-                and it is saved with the song.
+                Lyrics via {details.lyricsProvider}, free. No chord chart is loaded for this
+                song right now, so the editable sheet below is the fallback: build it here and
+                it is saved with the song.
               </p>
             </>
           ) : (
@@ -655,6 +699,29 @@ function PracticeView({
 }
 
 // ------------------------------------------------------------- chord diagram -
+
+/** A chord diagram as delivered by GuitarParty: their own SVG fingering. */
+function GpChordDiagram({ diagram }: { diagram: GpChordDiagramData }) {
+  return (
+    <figure className="diagram">
+      <figcaption>{diagram.name}</figcaption>
+      {diagram.svg ? (
+        <div
+          className="gp-diagram"
+          role="img"
+          aria-label={`Chord diagram for ${diagram.name}`}
+          dangerouslySetInnerHTML={{ __html: diagram.svg }}
+        />
+      ) : (
+        <p className="hint">{diagram.fingering}</p>
+      )}
+      <p className="hint">
+        {diagram.fingering}
+        {diagram.fret > 1 ? ` · ${diagram.fret}fr` : ""}
+      </p>
+    </figure>
+  );
+}
 
 function ChordDiagram({ name }: { name: string }) {
   const v = VOICINGS[name];

@@ -3,6 +3,7 @@ dist-server/
 client/dist/
 data/*.db
 data/*.db-*
+data/guitarparty-index.json
 .env
 *.log
 .DS_Store

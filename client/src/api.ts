@@ -15,6 +15,14 @@ export interface SearchResult {
   previewUrl: string | null;
   source: string;
   songsterrId?: number | null;
+  guitarPartyId?: number | null;
+}
+
+export interface GpChordDiagram {
+  name: string;
+  fingering: string;
+  fret: number;
+  svg: string | null;
 }
 
 export interface TimedChordEvent {
@@ -50,7 +58,9 @@ export interface SongDetails {
   sections?: string[];
   timedEvents?: TimedChordEvent[];
   introTab?: IntroTab | null;
+  chordDiagrams?: GpChordDiagram[];
   songsterrId?: number | null;
+  guitarPartyId?: number | null;
   savedId: number | null;
   lyrics: string | null;
   lyricsProvider: string;
@@ -68,6 +78,7 @@ export interface SavedSong {
   chord_sheet: string | null;
   source: string | null;
   songsterr_id: number | null;
+  guitarparty_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -86,13 +97,19 @@ export const api = {
     q: string
   ): Promise<{ results: SearchResult[]; searchSource?: string; searchNote?: string }> =>
     fetch("/api/search?q=" + encodeURIComponent(q)).then(jsonOrThrow),
-  song: (title: string, artist: string, songId?: number | null): Promise<SongDetails> =>
+  song: (
+    title: string,
+    artist: string,
+    songId?: number | null,
+    gpId?: number | null
+  ): Promise<SongDetails> =>
     fetch(
       "/api/song?title=" +
         encodeURIComponent(title) +
         "&artist=" +
         encodeURIComponent(artist) +
-        (songId ? "&songId=" + songId : "")
+        (songId ? "&songId=" + songId : "") +
+        (gpId ? "&gpId=" + gpId : "")
     ).then(jsonOrThrow),
   identify: async (blob: Blob): Promise<any> => {
     const form = new FormData();

@@ -29,6 +29,12 @@ import {
   searchSongsterr,
   type ChordChart,
 } from "./songsterr.js";
+import {
+  getGuitarPartyChart,
+  resolveGuitarPartyId,
+  searchGuitarParty,
+  type GpChart,
+} from "./guitarparty.js";
 
 const cfg = loadConfig();
 const app = express();
@@ -78,7 +84,41 @@ app.get("/api/search", async (req, res) => {
     res.status(400).json({ error: "Query parameter q is required." });
     return;
   }
-  // Primary source: Songsterr chord-chart versions, one per title + artist.
+  const enrichArtwork = async (title: string, artist: string) => {
+    try {
+      const it = await searchItunes(`${title} ${artist}`);
+      return it[0]?.artworkUrl ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  // Primary source: GuitarParty, the chart source that answers automated
+  // requests from any network (Songsterr declines them by policy).
+  try {
+    const hits = await searchGuitarParty(q);
+    if (hits.length > 0) {
+      const results = await Promise.all(
+        hits.map(async (h) => ({
+          title: h.title,
+          artist: h.artist,
+          album: null,
+          artworkUrl: await enrichArtwork(h.title, h.artist),
+          previewUrl: null,
+          source: "guitarparty",
+          songsterrId: null,
+          guitarPartyId: h.id,
+        }))
+      );
+      res.json({ results, searchSource: "guitarparty" });
+      return;
+    }
+  } catch {
+    // GuitarParty unreachable or its index unavailable: fall through to
+    // the Songsterr search, exactly as before.
+  }
+
+  // Secondary source: Songsterr chord-chart versions, one per title + artist.
   try {
     const hits = await searchSongsterr(q);
     const results = await Promise.all(
@@ -98,6 +138,7 @@ app.get("/api/search", async (req, res) => {
           previewUrl: null,
           source: "songsterr",
           songsterrId: h.songId,
+          guitarPartyId: null,
         };
       })
     );
@@ -109,7 +150,7 @@ app.get("/api/search", async (req, res) => {
     try {
       const results = await searchItunes(q);
       res.json({
-        results: results.map((r) => ({ ...r, songsterrId: null })),
+        results: results.map((r) => ({ ...r, songsterrId: null, guitarPartyId: null })),
         searchSource: "itunes",
         searchNote:
           e instanceof SongsterrBlockedError
@@ -153,7 +194,9 @@ app.get("/api/song", async (req, res) => {
       sections: [],
       timedEvents: [],
       introTab: null,
+      chordDiagrams: [],
       songsterrId: saved.songsterr_id,
+      guitarPartyId: saved.guitarparty_id,
       savedId: saved.id,
       lyrics: lyrics.lyrics,
       lyricsProvider: lyrics.provider,
@@ -162,7 +205,33 @@ app.get("/api/song", async (req, res) => {
     return;
   }
 
-  // Primary path: the real Songsterr chord chart for this song.
+  // Primary chart source: GuitarParty, which answers automated requests
+  // from any network. Songsterr is still tried afterwards, but only to
+  // enrich (timed chord events, intro tab) or to serve as the fallback
+  // chart; a Songsterr block never delays or blocks the GuitarParty chart.
+  let guitarPartyId: number | null = null;
+  const rawGpId = Number(req.query.gpId);
+  if (Number.isFinite(rawGpId) && rawGpId > 0) guitarPartyId = rawGpId;
+  let gpChart: GpChart | null = null;
+  let gpError: string | undefined;
+  if (guitarPartyId === null) {
+    try {
+      guitarPartyId = await resolveGuitarPartyId(title, artist);
+    } catch {
+      guitarPartyId = null; // Index unavailable: Songsterr path still runs.
+    }
+  }
+  if (guitarPartyId !== null) {
+    try {
+      const result = await getGuitarPartyChart(guitarPartyId);
+      if (result.status === "ok") gpChart = result.chart;
+    } catch (e) {
+      gpError = e instanceof Error ? e.message : "GuitarParty chart fetch failed.";
+    }
+  }
+
+  // Songsterr: enrichment when GuitarParty delivered, fallback chart when
+  // it did not.
   let songsterrId: number | null = null;
   const rawId = Number(req.query.songId);
   if (Number.isFinite(rawId) && rawId > 0) songsterrId = rawId;
@@ -172,10 +241,12 @@ app.get("/api/song", async (req, res) => {
     try {
       songsterrId = await resolveSongsterrId(title, artist);
     } catch (e) {
-      chordError =
-        e instanceof SongsterrBlockedError
-          ? "Songsterr declined automated access from this network, so no chord chart could be fetched. The editable sheet below is the fallback."
-          : "Songsterr was unreachable, so no chord chart could be fetched. The editable sheet below is the fallback.";
+      if (!gpChart) {
+        chordError =
+          e instanceof SongsterrBlockedError
+            ? "Songsterr declined automated access from this network, so no chord chart could be fetched. The editable sheet below is the fallback."
+            : "Songsterr was unreachable, so no chord chart could be fetched. The editable sheet below is the fallback.";
+      }
     }
   }
   if (songsterrId !== null) {
@@ -183,12 +254,14 @@ app.get("/api/song", async (req, res) => {
       const result = await getChordChart(songsterrId);
       if (result.status === "ok") chart = result.chart;
     } catch (e) {
-      chordError =
-        e instanceof SongsterrBlockedError
-          ? "Songsterr declined automated access from this network, so no chord chart could be fetched. The editable sheet below is the fallback."
-          : e instanceof Error
-            ? e.message
-            : "Songsterr chart fetch failed.";
+      if (!gpChart) {
+        chordError =
+          e instanceof SongsterrBlockedError
+            ? "Songsterr declined automated access from this network, so no chord chart could be fetched. The editable sheet below is the fallback."
+            : e instanceof Error
+              ? e.message
+              : "Songsterr chart fetch failed.";
+      }
     }
   }
 
@@ -202,6 +275,7 @@ app.get("/api/song", async (req, res) => {
     artworkUrl = null;
   }
 
+  const primary = gpChart ?? chart;
   res.json({
     title,
     artist,
@@ -210,15 +284,17 @@ app.get("/api/song", async (req, res) => {
     tuning: chart?.tuning ?? "Standard",
     bpm: tempo.bpm,
     bpmSource: tempo.source,
-    chordSheet: chart?.sheet ?? null,
-    chordSource: chart ? "songsterr" : null,
-    chordError: chart ? undefined : chordError,
-    capo: chart?.capo ?? null,
-    musicalKey: chart?.musicalKey ?? null,
-    sections: chart?.sections.map((s) => s.name) ?? [],
+    chordSheet: primary?.sheet ?? null,
+    chordSource: gpChart ? "guitarparty" : chart ? "songsterr" : null,
+    chordError: primary ? undefined : (chordError ?? gpError),
+    capo: primary?.capo ?? null,
+    musicalKey: primary?.musicalKey ?? null,
+    sections: primary?.sections.map((s) => s.name) ?? [],
     timedEvents: chart?.timedEvents ?? [],
     introTab: chart?.introTab ?? null,
+    chordDiagrams: gpChart?.diagrams ?? [],
     songsterrId,
+    guitarPartyId,
     savedId: null,
     lyrics: lyrics.lyrics,
     lyricsProvider: lyrics.provider,
@@ -233,8 +309,10 @@ app.get("/api/saved", (_req, res) => {
 });
 
 app.post("/api/saved", (req, res) => {
-  const { title, artist, album, artworkUrl, tuning, bpm, chordSheet, source, songsterrId } =
-    req.body ?? {};
+  const {
+    title, artist, album, artworkUrl, tuning, bpm, chordSheet, source, songsterrId,
+    guitarPartyId,
+  } = req.body ?? {};
   if (!title || !artist) {
     res.status(400).json({ error: "title and artist are required." });
     return;
@@ -254,6 +332,7 @@ app.post("/api/saved", (req, res) => {
     chord_sheet: chordSheet ?? null,
     source: source ?? null,
     songsterr_id: typeof songsterrId === "number" ? songsterrId : null,
+    guitarparty_id: typeof guitarPartyId === "number" ? guitarPartyId : null,
   });
   res.status(201).json({ song });
 });
