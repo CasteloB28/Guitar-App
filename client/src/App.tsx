@@ -1,4 +1,12 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   GpChordDiagram as GpChordDiagramData,
@@ -18,6 +26,13 @@ import {
   transposeChord,
   transposeSheet,
 } from "./chords";
+import {
+  SHEET_BASE_FONT_PX,
+  SHEET_MIN_FONT_PX,
+  domSheetMeasurer,
+  fitSheetFontPx,
+  widestSheetLinePx,
+} from "./sheetfit";
 import DrumPanel from "./components/DrumPanel";
 import Editor from "./components/Editor";
 
@@ -376,10 +391,53 @@ function SavedList({ onOpenSong }: { onOpenSong: OpenSong }) {
  * lyric lines and everything else render as plain text. The line is split
  * on whitespace with the separators kept, so chord alignment over the
  * lyrics never shifts.
+ *
+ * Auto-fit (sheetfit.ts): the font shrinks until the longest line fits
+ * the sheet's width whole on one line, and grows back up to the base
+ * size on wider screens; it recalculates on resize/rotation without a
+ * reload. Below the legibility floor an absurd line keeps the block's
+ * contained horizontal scroll instead.
  */
 function SheetView({ text }: { text: string }) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const [fontPx, setFontPx] = useState(SHEET_BASE_FONT_PX);
+  const widestAtRef = useMemo(
+    () => widestSheetLinePx(text, domSheetMeasurer),
+    [text],
+  );
+
+  // Recompute when the sheet's width actually changes (first layout,
+  // rotation, window resize). Height changes from the font steps below
+  // are ignored on purpose, so the two effects never fight.
+  useLayoutEffect(() => {
+    const pre = preRef.current;
+    if (!pre) return;
+    let lastWidth = -1;
+    const update = () => {
+      const w = pre.clientWidth;
+      if (w === lastWidth) return;
+      lastWidth = w;
+      setFontPx(fitSheetFontPx(widestAtRef, w));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(pre);
+    return () => ro.disconnect();
+  }, [widestAtRef]);
+
+  // Self-check against the real rendered sheet: if the longest line
+  // still overflows by a hair (font metrics can differ slightly from
+  // the ruler), step the size down until it fits or the floor is hit.
+  useLayoutEffect(() => {
+    const pre = preRef.current;
+    if (!pre) return;
+    if (pre.scrollWidth > pre.clientWidth && fontPx > SHEET_MIN_FONT_PX) {
+      setFontPx((px) => Math.max(SHEET_MIN_FONT_PX, px - 0.25));
+    }
+  }, [fontPx, text]);
+
   return (
-    <pre className="sheet">
+    <pre ref={preRef} className="sheet" style={{ fontSize: fontPx }}>
       {text.split("\n").map((line, i) => (
         <Fragment key={i}>
           {i > 0 ? "\n" : null}

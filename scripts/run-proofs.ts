@@ -4,8 +4,16 @@
 // renderer on a fixture track, the WAV encoder's size/duration math, and
 // the groove pattern data.
 
+import { readFileSync } from "node:fs";
 import { estimateChords } from "../client/src/estimator";
 import { audioBufferToWav, getGroove, stepDuration, GROOVES } from "../client/src/drums";
+import { isChordLine, isChordToken } from "../client/src/chords";
+import {
+  SHEET_BASE_FONT_PX,
+  SHEET_MIN_FONT_PX,
+  fitSheetFontPx,
+  widestSheetLinePx,
+} from "../client/src/sheetfit";
 import { extractIntroTab } from "../server/src/songsterr";
 
 let failures = 0;
@@ -164,6 +172,80 @@ check(
       cajon.steps[i as "kick" | "snare" | "hat"].every((v) => v === 0)
     )
 );
+
+// ------------------------------------------------------------- sheet fit ---
+
+// The fit math, proven with a model measurer: the sheet's monospace stack
+// (SF Mono / Menlo) advances 0.6em per character. The component itself
+// measures with a real DOM ruler in the browser and self-corrects
+// against the rendered <pre>, so the model only has to prove the math.
+// iPhone geometry: 390px viewport - .app side padding (18px x2) -
+// .sheet-wrap padding (20px x2) = 314px available to the sheet.
+const modelMeasure = (line: string, fontPx: number) => line.length * fontPx * 0.6;
+const IPHONE_SHEET_W = 390 - 36 - 40;
+
+const lingerSheet = readFileSync(
+  new URL("./fixtures/linger-sheet.txt", import.meta.url),
+  "utf8"
+);
+const lingerWidest = widestSheetLinePx(lingerSheet, modelMeasure);
+const lingerFit = fitSheetFontPx(lingerWidest, IPHONE_SHEET_W);
+const lingerLinesFit = lingerSheet
+  .split("\n")
+  .every((l) => modelMeasure(l, lingerFit) <= IPHONE_SHEET_W);
+check(
+  "sheet fit: Linger fits whole on a 390px iPhone, font shrunk under the base",
+  lingerLinesFit && lingerFit < SHEET_BASE_FONT_PX && lingerFit >= SHEET_MIN_FONT_PX,
+  `widest=${lingerWidest}px@100px, fit=${lingerFit}px into ${IPHONE_SHEET_W}px`
+);
+
+// A synthetic long line (64 chars): must still fit above the floor.
+const longSheet = [
+  " ".repeat(20) + "G" + " ".repeat(30) + "D",
+  "a synthetic lyric line that runs quite long for a phone screen x",
+].join("\n");
+const longFit = fitSheetFontPx(widestSheetLinePx(longSheet, modelMeasure), IPHONE_SHEET_W);
+check(
+  "sheet fit: 64-char synthetic line fits whole at 390px, above the floor",
+  longSheet.split("\n").every((l) => modelMeasure(l, longFit) <= IPHONE_SHEET_W) &&
+    longFit > SHEET_MIN_FONT_PX,
+  `fit=${longFit}px`
+);
+
+// An absurd line (200 chars) clamps at the legibility floor; below the
+// floor the block's contained horizontal scroll is the documented fallback.
+const absurdFit = fitSheetFontPx(
+  widestSheetLinePx("x".repeat(200), modelMeasure),
+  IPHONE_SHEET_W
+);
+check(
+  "sheet fit: absurd line clamps at the legibility floor",
+  absurdFit === SHEET_MIN_FONT_PX,
+  `floor=${SHEET_MIN_FONT_PX}px`
+);
+
+// On a wide screen the font grows back but never past the base size.
+check(
+  "sheet fit: wide screen returns to the base size, never above",
+  fitSheetFontPx(lingerWidest, 1200) === SHEET_BASE_FONT_PX
+);
+
+// Alignment: SheetView renders a line by splitting on whitespace with the
+// separators kept. That transform must be a perfect round-trip, and every
+// chord token must start at the same column as in the raw line, or the
+// chords would drift off their lyric syllables at any font size.
+let alignmentOk = true;
+for (const line of lingerSheet.split("\n")) {
+  const parts = line.split(/(\s+)/);
+  if (parts.join("") !== line) alignmentOk = false;
+  if (!isChordLine(line)) continue;
+  let col = 0;
+  for (const part of parts) {
+    if (isChordToken(part) && line.indexOf(part, col) !== col) alignmentOk = false;
+    col += part.length;
+  }
+}
+check("sheet fit: chord columns survive the render split unchanged", alignmentOk);
 
 console.log(failures === 0 ? "\nALL PROOFS PASSED" : `\n${failures} PROOF(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

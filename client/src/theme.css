@@ -291,6 +291,9 @@ h2 {
 
 .sheet {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Base size and ceiling: SheetView auto-fits an inline font-size at or
+     below this so the longest line fits whole (see sheetfit.ts); the
+     overflow-x below only takes over below the legibility floor. */
   font-size: 14px;
   line-height: 1.55;
   white-space: pre;
