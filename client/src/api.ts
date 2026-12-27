@@ -22,6 +22,18 @@ export interface TimedChordEvent {
   chord: string;
 }
 
+export interface IntroTab {
+  text: string;
+  measures: number;
+  beats: number;
+}
+
+export interface PracticeSettings {
+  groove: string;
+  bpm: number | null;
+  mixer: Record<string, number>;
+}
+
 export interface SongDetails {
   title: string;
   artist: string;
@@ -37,6 +49,7 @@ export interface SongDetails {
   musicalKey?: string | null;
   sections?: string[];
   timedEvents?: TimedChordEvent[];
+  introTab?: IntroTab | null;
   songsterrId?: number | null;
   savedId: number | null;
   lyrics: string | null;
@@ -69,7 +82,9 @@ export const api = {
   health: () => fetch("/api/health").then(jsonOrThrow),
   providerStatus: (): Promise<ProviderStatus> =>
     fetch("/api/provider-status").then(jsonOrThrow),
-  search: (q: string): Promise<{ results: SearchResult[] }> =>
+  search: (
+    q: string
+  ): Promise<{ results: SearchResult[]; searchSource?: string; searchNote?: string }> =>
     fetch("/api/search?q=" + encodeURIComponent(q)).then(jsonOrThrow),
   song: (title: string, artist: string, songId?: number | null): Promise<SongDetails> =>
     fetch(
@@ -100,4 +115,12 @@ export const api = {
     }).then(jsonOrThrow),
   deleteSaved: (id: number): Promise<{ ok: boolean }> =>
     fetch("/api/saved/" + id, { method: "DELETE" }).then(jsonOrThrow),
+  getPractice: (id: number): Promise<{ settings: PracticeSettings }> =>
+    fetch("/api/saved/" + id + "/practice").then(jsonOrThrow),
+  putPractice: (id: number, settings: PracticeSettings): Promise<{ settings: PracticeSettings }> =>
+    fetch("/api/saved/" + id + "/practice", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    }).then(jsonOrThrow),
 };

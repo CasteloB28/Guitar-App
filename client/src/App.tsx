@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ProviderStatus, SavedSong, SearchResult, SongDetails } from "./api";
+import {
+  api,
+  PracticeSettings,
+  ProviderStatus,
+  SavedSong,
+  SearchResult,
+  SongDetails,
+} from "./api";
 import {
   TUNINGS,
   VOICINGS,
@@ -8,17 +15,31 @@ import {
   transposeChord,
   transposeSheet,
 } from "./chords";
+import DrumPanel from "./components/DrumPanel";
+import Editor from "./components/Editor";
 
 type Route =
   | { name: "home" }
   | { name: "saved" }
+  | { name: "editor" }
   | { name: "song"; title: string; artist: string; songId?: number | null };
 
 type OpenSong = (title: string, artist: string, songId?: number | null) => void;
 
+interface SearchState {
+  query: string;
+  results: SearchResult[];
+  note: string | null;
+}
+
+const DEFAULT_PRACTICE: PracticeSettings = { groove: "simple", bpm: null, mixer: {} };
+
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [status, setStatus] = useState<ProviderStatus | null>(null);
+  // Search state lives at the top so going into a song and coming back
+  // keeps the query and its results exactly as they were.
+  const [search, setSearch] = useState<SearchState>({ query: "", results: [], note: null });
 
   useEffect(() => {
     api.providerStatus().then(setStatus).catch(() => setStatus(null));
@@ -33,16 +54,15 @@ export default function App() {
         <button className="brand" onClick={() => setRoute({ name: "home" })}>
           Guitar Tab Finder
         </button>
-        <nav>
-          <button onClick={() => setRoute({ name: "home" })}>Find</button>
-          <button onClick={() => setRoute({ name: "saved" })}>Saved songs</button>
-        </nav>
       </header>
 
-      {route.name === "home" && <Home onOpenSong={openSong} status={status} />}
+      {route.name === "home" && (
+        <Home onOpenSong={openSong} status={status} search={search} setSearch={setSearch} />
+      )}
       {route.name === "saved" && <SavedList onOpenSong={openSong} />}
+      {route.name === "editor" && <Editor />}
       {route.name === "song" && (
-        <SongView
+        <PracticeView
           key={route.title + route.artist}
           title={route.title}
           artist={route.artist}
@@ -61,6 +81,27 @@ export default function App() {
           <span>Provider status unavailable. Is the server running?</span>
         )}
       </footer>
+
+      <nav className="bottomnav" aria-label="Main">
+        <button
+          className={route.name === "home" || route.name === "song" ? "active" : ""}
+          onClick={() => setRoute({ name: "home" })}
+        >
+          Buscar
+        </button>
+        <button
+          className={route.name === "saved" ? "active" : ""}
+          onClick={() => setRoute({ name: "saved" })}
+        >
+          Salvas
+        </button>
+        <button
+          className={route.name === "editor" ? "active" : ""}
+          onClick={() => setRoute({ name: "editor" })}
+        >
+          Editor
+        </button>
+      </nav>
     </div>
   );
 }
@@ -70,22 +111,26 @@ export default function App() {
 function Home({
   onOpenSong,
   status,
+  search,
+  setSearch,
 }: {
   onOpenSong: OpenSong;
   status: ProviderStatus | null;
+  search: SearchState;
+  setSearch: (s: SearchState) => void;
 }) {
   return (
     <main className="home">
+      <section className="panel">
+        <p className="eyebrow">KNOW THE NAME?</p>
+        <h2>Search tabs</h2>
+        <SearchBox onOpenSong={onOpenSong} search={search} setSearch={setSearch} />
+      </section>
       <section className="panel listen-panel">
         <p className="eyebrow">HEAR IT · FIND IT · PLAY IT</p>
         <h1>Catch the song. Grab the right part.</h1>
         <p className="sub">Hold your phone near the music for eight seconds.</p>
         <ListenButton onIdentified={onOpenSong} auddReady={!!status?.audd.configured} />
-      </section>
-      <section className="panel">
-        <p className="eyebrow">KNOW THE NAME?</p>
-        <h2>Search tabs</h2>
-        <SearchBox onOpenSong={onOpenSong} />
       </section>
     </main>
   );
@@ -177,19 +222,26 @@ function ListenButton({
   );
 }
 
-function SearchBox({ onOpenSong }: { onOpenSong: OpenSong }) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
+function SearchBox({
+  onOpenSong,
+  search,
+  setSearch,
+}: {
+  onOpenSong: OpenSong;
+  search: SearchState;
+  setSearch: (s: SearchState) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const run = async () => {
-    if (!query.trim()) return;
+    const query = search.query.trim();
+    if (!query) return;
     setBusy(true);
     setError(null);
     try {
-      const data = await api.search(query.trim());
-      setResults(data.results);
+      const data = await api.search(query);
+      setSearch({ query: search.query, results: data.results, note: data.searchNote ?? null });
       if (data.results.length === 0) setError("No songs found for that search.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Search failed.");
@@ -206,8 +258,8 @@ function SearchBox({ onOpenSong }: { onOpenSong: OpenSong }) {
       <div className="search-row">
         <input
           id="search-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={search.query}
+          onChange={(e) => setSearch({ ...search, query: e.target.value })}
           onKeyDown={(e) => e.key === "Enter" && run()}
           placeholder="e.g. Everlong Foo Fighters"
         />
@@ -215,9 +267,10 @@ function SearchBox({ onOpenSong }: { onOpenSong: OpenSong }) {
           {busy ? "..." : "→"}
         </button>
       </div>
+      {search.note && <p className="hint">{search.note}</p>}
       {error && <p className="error">{error}</p>}
       <ul className="results">
-        {results.map((r, i) => (
+        {search.results.map((r, i) => (
           <li key={i}>
             <button
               className="result"
@@ -291,9 +344,9 @@ function SavedList({ onOpenSong }: { onOpenSong: OpenSong }) {
   );
 }
 
-// --------------------------------------------------------------------- song -
+// ----------------------------------------------------------------- practice -
 
-function SongView({
+function PracticeView({
   title,
   artist,
   songId,
@@ -314,6 +367,11 @@ function SongView({
   const [progression, setProgression] = useState("");
   const [transpose, setTranspose] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [practice, setPractice] = useState<PracticeSettings>(DEFAULT_PRACTICE);
+  const practiceRef = useRef(practice);
+  practiceRef.current = practice;
+  const practiceLoadedFor = useRef<number | null>(null);
+  const practiceSaveTimer = useRef<number | null>(null);
 
   useEffect(() => {
     api
@@ -326,6 +384,27 @@ function SongView({
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load the song."));
   }, [title, artist, songId]);
+
+  const savedId = details?.savedId ?? null;
+
+  // Load the per-song drum settings once the song is known to be saved.
+  useEffect(() => {
+    if (!savedId || practiceLoadedFor.current === savedId) return;
+    practiceLoadedFor.current = savedId;
+    api
+      .getPractice(savedId)
+      .then((d) => setPractice(d.settings))
+      .catch(() => setPractice(DEFAULT_PRACTICE));
+  }, [savedId]);
+
+  const updatePractice = (next: PracticeSettings) => {
+    setPractice(next);
+    if (!savedId || practiceLoadedFor.current !== savedId) return;
+    if (practiceSaveTimer.current) window.clearTimeout(practiceSaveTimer.current);
+    practiceSaveTimer.current = window.setTimeout(() => {
+      api.putPractice(savedId, next).catch(() => undefined);
+    }, 400);
+  };
 
   if (error) {
     return (
@@ -345,7 +424,6 @@ function SongView({
     );
   }
 
-  const savedId = details.savedId;
   const shownSheet = transposeSheet(sheet, transpose);
   const chordsUsed = extractChords(shownSheet);
 
@@ -363,6 +441,9 @@ function SongView({
       songsterrId: details.songsterrId ?? songId ?? null,
     });
     setDetails({ ...details, savedId: res.song.id });
+    // Whatever drum setup the player dialed in before saving sticks too.
+    practiceLoadedFor.current = res.song.id;
+    api.putPractice(res.song.id, practiceRef.current).catch(() => undefined);
     return res.song.id;
   };
 
@@ -454,6 +535,18 @@ function SongView({
           {notice && <p className="hint">{notice}</p>}
         </div>
       </div>
+
+      {details.introTab && details.introTab.text && (
+        <section className="sheet-wrap intro-wrap">
+          <h3>Intro tab</h3>
+          <pre className="sheet tabblock">{details.introTab.text}</pre>
+          <p className="hint">
+            The opening {details.introTab.measures}{" "}
+            {details.introTab.measures === 1 ? "measure" : "measures"} of the Songsterr tab,
+            string order as written in the tab.
+          </p>
+        </section>
+      )}
 
       <div className="tabs">
         <button className={tab === "basic" ? "active" : ""} onClick={() => setTab("basic")}>
@@ -550,6 +643,13 @@ function SongView({
           </div>
         </section>
       )}
+
+      <DrumPanel
+        songBpm={bpm ? Number(bpm) : details.bpm}
+        settings={practice}
+        onSettingsChange={updatePractice}
+        persisted={!!savedId}
+      />
     </main>
   );
 }

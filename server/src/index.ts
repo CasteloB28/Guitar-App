@@ -7,10 +7,12 @@ import { fileURLToPath } from "node:url";
 import {
   deleteSavedSong,
   findSavedSong,
+  getPracticeSettings,
   getSavedSong,
   insertSavedSong,
   listSavedSongs,
   updateSavedSong,
+  upsertPracticeSettings,
 } from "./db.js";
 import {
   getLyrics,
@@ -150,6 +152,7 @@ app.get("/api/song", async (req, res) => {
       musicalKey: null,
       sections: [],
       timedEvents: [],
+      introTab: null,
       songsterrId: saved.songsterr_id,
       savedId: saved.id,
       lyrics: lyrics.lyrics,
@@ -214,6 +217,7 @@ app.get("/api/song", async (req, res) => {
     musicalKey: chart?.musicalKey ?? null,
     sections: chart?.sections.map((s) => s.name) ?? [],
     timedEvents: chart?.timedEvents ?? [],
+    introTab: chart?.introTab ?? null,
     songsterrId,
     savedId: null,
     lyrics: lyrics.lyrics,
@@ -284,6 +288,45 @@ app.delete("/api/saved/:id", (req, res) => {
     return;
   }
   res.json({ ok: true });
+});
+
+// -------------------------------------------- per-song practice settings ---
+
+const MIXER_INSTRUMENTS = ["kick", "snare", "hat", "cajon"];
+
+app.get("/api/saved/:id/practice", (req, res) => {
+  const song = getSavedSong(Number(req.params.id));
+  if (!song) {
+    res.status(404).json({ error: "Saved song not found." });
+    return;
+  }
+  res.json({ settings: getPracticeSettings(song.id) });
+});
+
+app.put("/api/saved/:id/practice", (req, res) => {
+  const song = getSavedSong(Number(req.params.id));
+  if (!song) {
+    res.status(404).json({ error: "Saved song not found." });
+    return;
+  }
+  const body = req.body ?? {};
+  const groove =
+    typeof body.groove === "string" && body.groove.trim()
+      ? body.groove.trim().slice(0, 40)
+      : "simple";
+  const bpm =
+    typeof body.bpm === "number" && body.bpm >= 20 && body.bpm <= 300
+      ? Math.round(body.bpm)
+      : null;
+  const mixer: Record<string, number> = {};
+  if (body.mixer && typeof body.mixer === "object") {
+    for (const key of MIXER_INSTRUMENTS) {
+      const v = Number((body.mixer as Record<string, unknown>)[key]);
+      if (Number.isFinite(v)) mixer[key] = Math.min(1, Math.max(0, v));
+    }
+  }
+  const settings = upsertPracticeSettings(song.id, { groove, bpm, mixer });
+  res.json({ settings });
 });
 
 // ------------------------------------------------------------ static client -

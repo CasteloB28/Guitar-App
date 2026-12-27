@@ -35,6 +35,18 @@ if (!columns.some((c) => c.name === "songsterr_id")) {
   db.exec("ALTER TABLE saved_songs ADD COLUMN songsterr_id INTEGER");
 }
 
+// Per-song practice settings (drum groove, adjusted tempo, mixer gains),
+// ported from Solaris's version: reopening a song restores its drum setup.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS practice_settings (
+    song_id    INTEGER PRIMARY KEY,
+    groove     TEXT NOT NULL DEFAULT 'simple',
+    bpm        INTEGER,
+    mixer      TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
 export interface SavedSong {
   id: number;
   title: string;
@@ -125,6 +137,60 @@ export function updateSavedSong(id: number, patch: SongPatch): SavedSong | undef
 }
 
 export function deleteSavedSong(id: number): boolean {
+  db.prepare("DELETE FROM practice_settings WHERE song_id = ?").run(id);
   const info = db.prepare("DELETE FROM saved_songs WHERE id = ?").run(id);
   return Number(info.changes) > 0;
+}
+
+// ------------------------------------------------------- practice settings -
+
+export interface PracticeSettings {
+  groove: string;
+  /** Player-adjusted tempo for this song; null = use the song's own BPM. */
+  bpm: number | null;
+  /** Mixer gains per drum instrument, 0..1. Missing key = default gain. */
+  mixer: Record<string, number>;
+}
+
+export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = {
+  groove: "simple",
+  bpm: null,
+  mixer: {},
+};
+
+interface PracticeRow {
+  groove: string;
+  bpm: number | null;
+  mixer: string;
+}
+
+export function getPracticeSettings(songId: number): PracticeSettings {
+  const row = db
+    .prepare("SELECT groove, bpm, mixer FROM practice_settings WHERE song_id = ?")
+    .get(songId) as unknown as PracticeRow | undefined;
+  if (!row) return { ...DEFAULT_PRACTICE_SETTINGS };
+  let mixer: Record<string, number> = {};
+  try {
+    const parsed = JSON.parse(row.mixer);
+    if (parsed && typeof parsed === "object") mixer = parsed;
+  } catch {
+    mixer = {};
+  }
+  return { groove: row.groove, bpm: row.bpm, mixer };
+}
+
+export function upsertPracticeSettings(
+  songId: number,
+  settings: PracticeSettings
+): PracticeSettings {
+  db.prepare(
+    `INSERT INTO practice_settings (song_id, groove, bpm, mixer, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(song_id) DO UPDATE SET
+       groove = excluded.groove,
+       bpm = excluded.bpm,
+       mixer = excluded.mixer,
+       updated_at = datetime('now')`
+  ).run(songId, settings.groove, settings.bpm, JSON.stringify(settings.mixer));
+  return getPracticeSettings(songId);
 }

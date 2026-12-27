@@ -134,6 +134,15 @@ export interface ChordChart {
   /** Rendered sheet: chord line directly above each lyric line. */
   sheet: string;
   timedEvents: TimedChordEvent[];
+  /** Rendered intro tablature from the tab track, when the track has notes. */
+  introTab: IntroTab | null;
+}
+
+export interface IntroTab {
+  /** ASCII tablature, one staff block per measure, top line = string 0. */
+  text: string;
+  measures: number;
+  beats: number;
 }
 
 export interface TimedChordEvent {
@@ -318,14 +327,21 @@ export async function getChordChart(
   }
   const parsed = parseChordPro(file.text);
   let timedEvents: TimedChordEvent[] = [];
+  let introTab: IntroTab | null = null;
   try {
-    timedEvents = await fetchTimedChordEvents(songId);
+    const track = await fetchPopularTrack(songId);
+    if (track) {
+      timedEvents = computeTimedChordEvents(track.raw);
+      introTab = extractIntroTab(track.raw);
+    }
   } catch {
-    timedEvents = []; // Timed events are an enhancement, never fatal.
+    // Timed events and the intro tab are enhancements, never fatal.
+    timedEvents = [];
+    introTab = null;
   }
   return {
     status: "ok",
-    chart: { songId, ...parsed, timedEvents },
+    chart: { songId, ...parsed, timedEvents, introTab },
   };
 }
 
@@ -499,6 +515,118 @@ async function fetchTimedChordEvents(songId: number): Promise<TimedChordEvent[]>
   const track = await fetchPopularTrack(songId);
   if (!track) return [];
   return computeTimedChordEvents(track.raw);
+}
+
+// ------------------------------------------------------------- intro tab ---
+
+const MIDI_NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const DEFAULT_STRING_LABELS = ["e", "B", "G", "D", "A", "E", "F", "C"];
+
+interface TabNote {
+  string: number;
+  fret: number;
+}
+
+function beatNotes(beat: any): TabNote[] {
+  const raw: any[] = Array.isArray(beat?.notes)
+    ? beat.notes
+    : beat?.note
+      ? [beat.note]
+      : [];
+  const out: TabNote[] = [];
+  for (const n of raw) {
+    const fret = Number(n?.fret);
+    const string = Number(n?.string);
+    if (Number.isFinite(fret) && Number.isFinite(string) && fret >= 0 && string >= 0) {
+      out.push({ string, fret });
+    }
+  }
+  return out;
+}
+
+function measureBeats(measure: any): TabNote[][] {
+  const voices: any[] = Array.isArray(measure?.voices)
+    ? measure.voices
+    : measure?.notes
+      ? [{ beats: measure.notes }]
+      : [];
+  // Prefer the first voice that actually carries notes in this measure.
+  for (const voice of voices) {
+    const beats: any[] = voice?.beats ?? [];
+    const cols = beats.map(beatNotes);
+    if (cols.some((c) => c.length > 0)) return cols;
+  }
+  const first = voices[0]?.beats ?? [];
+  return first.map(beatNotes);
+}
+
+function stringLabels(track: any, stringCount: number): string[] {
+  const tuning: any[] = Array.isArray(track?.tuning)
+    ? track.tuning
+    : Array.isArray(track?.song?.tuning)
+      ? track.song.tuning
+      : [];
+  const labels: string[] = [];
+  for (let s = 0; s < stringCount; s++) {
+    const midi = Number(tuning[s]);
+    if (Number.isFinite(midi) && midi >= 12 && midi <= 120) {
+      labels.push(MIDI_NOTE_NAMES[midi % 12]);
+    } else {
+      labels.push(DEFAULT_STRING_LABELS[s] ?? `s${s}`);
+    }
+  }
+  return labels;
+}
+
+/**
+ * Render the opening measures of the tab track as a plain-text tablature:
+ * one staff block per measure, string 0 on the top line (the order the
+ * track's tuning array uses). Returns null when the track carries no note
+ * data, so the UI can hide the section instead of faking it.
+ */
+export function extractIntroTab(track: any, maxMeasures = 4): IntroTab | null {
+  const measures: any[] = Array.isArray(track?.measures)
+    ? track.measures
+    : (track?.song?.measures ?? []);
+  if (!measures.length) return null;
+
+  const blocks: TabNote[][][] = [];
+  let totalBeats = 0;
+  let maxString = -1;
+  for (const measure of measures) {
+    if (blocks.length >= maxMeasures || totalBeats >= 48) break;
+    const cols = measureBeats(measure);
+    if (!cols.some((c) => c.length > 0)) continue;
+    for (const col of cols) for (const n of col) maxString = Math.max(maxString, n.string);
+    blocks.push(cols);
+    totalBeats += cols.length;
+  }
+  if (!blocks.length || maxString < 0) return null;
+
+  const tuningLen = Array.isArray(track?.tuning) ? track.tuning.length : 0;
+  const stringCount = Math.min(8, Math.max(4, maxString + 1, tuningLen || 0));
+  const labels = stringLabels(track, stringCount);
+  const labelWidth = Math.max(...labels.map((l) => l.length));
+
+  const rendered: string[] = [];
+  for (const cols of blocks) {
+    const widths = cols.map((col) =>
+      Math.max(1, ...col.map((n) => String(n.fret).length))
+    );
+    const lines: string[] = [];
+    for (let s = 0; s < stringCount; s++) {
+      let line = labels[s].padStart(labelWidth, " ") + "|";
+      cols.forEach((col, i) => {
+        const note = col.find((n) => n.string === s);
+        const cell = note ? String(note.fret) : "";
+        line += "-" + cell.padEnd(widths[i], "-") + "-";
+      });
+      line += "|";
+      lines.push(line);
+    }
+    rendered.push(lines.join("\n"));
+  }
+  return { text: rendered.join("\n\n"), measures: blocks.length, beats: totalBeats };
 }
 
 // ------------------------------------------------------------------ tempo --

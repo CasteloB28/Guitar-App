@@ -59,7 +59,7 @@ textarea {
 .app {
   max-width: 1060px;
   margin: 0 auto;
-  padding: 0 18px 40px;
+  padding: 0 18px 110px;
 }
 
 .topbar {
@@ -345,4 +345,258 @@ h2 {
   color: var(--muted);
   font-size: 13px;
   text-align: center;
+}
+
+/* ------------------------------------------------------- bottom navigation - */
+
+.bottomnav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(14, 14, 16, 0.94);
+  border-top: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+  z-index: 20;
+}
+
+.bottomnav button {
+  flex: 1;
+  max-width: 220px;
+  padding: 12px 0;
+  font-size: 16px;
+}
+
+.bottomnav button.active {
+  background: var(--text);
+  color: #111;
+  font-weight: 700;
+  border-color: var(--text);
+}
+
+/* ---------------------------------------------------------------- intro tab - */
+
+.intro-wrap {
+  margin-bottom: 14px;
+}
+
+.intro-wrap h3,
+.drums h3 {
+  margin: 0 0 10px;
+}
+
+.tabblock {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------- drums - */
+
+.drums {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 20px;
+  margin-top: 14px;
+}
+
+.groove-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.groove-row button.active {
+  background: var(--text);
+  color: #111;
+  font-weight: 600;
+}
+
+.drum-transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.drum-transport .big {
+  font-size: 18px;
+  padding: 12px 30px;
+  border-radius: 12px;
+}
+
+.drum-transport button.active {
+  border-color: var(--accent);
+  color: #ff8a8e;
+}
+
+.beat-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.beat-dots .dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+}
+
+.beat-dots .dot.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.bpm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.bpm-row label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bpm-row input[type="number"] {
+  width: 76px;
+}
+
+.bpm-row input[type="range"] {
+  flex: 1;
+  min-width: 120px;
+  padding: 0;
+}
+
+.mixer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mixer-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 48px;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.mixer-row input[type="range"] {
+  padding: 0;
+  width: 100%;
+}
+
+.mixer-value {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+.loop-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.loop-player {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.loop-player audio {
+  width: 100%;
+}
+
+.loop-player a {
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ editor - */
+
+.editor-panel {
+  margin-top: 14px;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.file-button {
+  display: inline-block;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 14px;
+  cursor: pointer;
+  font-size: 15px;
+}
+
+.file-button:hover {
+  border-color: var(--muted);
+}
+
+.recording-btn {
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.chord-sequence {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chord-sequence li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.chord-sequence strong {
+  font-size: 18px;
+  min-width: 52px;
+}
+
+@media (max-width: 760px) {
+  .song-head {
+    flex-direction: column;
+  }
+
+  .song-head img {
+    width: 96px;
+    height: 96px;
+  }
+
+  .drum-transport .big {
+    flex: 1;
+  }
 }
