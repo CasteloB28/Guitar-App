@@ -172,6 +172,20 @@ export default function DrumPanel({ songBpm, settings, onSettingsChange, persist
         />
         <button onClick={() => setBpm(Math.max(40, effectiveBpm - 1))}>-</button>
         <button onClick={() => setBpm(Math.min(208, effectiveBpm + 1))}>+</button>
+        <button
+          title="Half tempo"
+          aria-label="Half tempo"
+          onClick={() => setBpm(Math.max(40, Math.round(effectiveBpm / 2)))}
+        >
+          ÷2
+        </button>
+        <button
+          title="Double tempo"
+          aria-label="Double tempo"
+          onClick={() => setBpm(Math.min(208, effectiveBpm * 2))}
+        >
+          ×2
+        </button>
         {settings.bpm !== null && songBpm !== null && settings.bpm !== songBpm && (
           <button onClick={() => setBpm(null)}>Reset to {songBpm}</button>
         )}
